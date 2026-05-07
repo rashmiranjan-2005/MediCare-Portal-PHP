@@ -5,13 +5,14 @@ $doctors_result = $conn->query("SELECT * FROM doctors ORDER BY doc_name");
 
 if (isset($_POST['register'])) {
     $reg_user = $_POST['reg_user'];
-    $reg_pass = $_POST['reg_pass'];
+    $reg_pass = password_hash($_POST['reg_pass'], PASSWORD_DEFAULT);
     $reg_name = $_POST['reg_name'];
     $reg_phone = $_POST['reg_phone'];
 
-    $sql = "INSERT INTO patients (username, password, fullname, phone) VALUES ('$reg_user', '$reg_pass', '$reg_name', '$reg_phone')";
-    
-    if ($conn->query($sql)) {
+    $stmt = $conn->prepare("INSERT INTO patients (username, password, fullname, phone) VALUES (?, ?, ?, ?)");
+    $stmt->bind_param("ssss", $reg_user, $reg_pass, $reg_name, $reg_phone);
+
+    if ($stmt->execute()) {
         echo "<script>alert('Registration Successful! Please Login.');</script>";
     } else {
         if (str_contains($conn->error, "Duplicate entry")) {
@@ -20,31 +21,40 @@ if (isset($_POST['register'])) {
             echo "<script>alert('Error: " . $conn->error . "');</script>";
         }
     }
+    $stmt->close();
 }
 
 if (isset($_POST['login'])) {
     $username = $_POST['username'];
     $password = $_POST['password'];
-
+ 
     if ($username === 'admin') {
         $_SESSION['user'] = 'admin';
         $_SESSION['role'] = 'admin';
-        header("Location: dashboard.php");
+        header("Location: index.php");
         exit();
     } 
     else {
-        $sql = "SELECT * FROM patients WHERE username='$username' AND password='$password'";
-        $result = $conn->query($sql);
+        $stmt = $conn->prepare("SELECT pid, fullname, password FROM patients WHERE username = ?");
+        $stmt->bind_param("s", $username);
+        $stmt->execute();
+        $result = $stmt->get_result();
+
         if ($result->num_rows > 0) {
             $row = $result->fetch_assoc();
-            $_SESSION['user'] = $row['fullname'];
-            $_SESSION['role'] = 'patient';
-            $_SESSION['pid'] = $row['pid'];
-            header("Location: dashboard.php");
-            exit();
+            if (password_verify($password, $row['password'])) {
+                $_SESSION['user'] = $row['fullname'];
+                $_SESSION['role'] = 'patient';
+                $_SESSION['pid'] = $row['pid'];
+                header("Location: index.php");
+                exit();
+            } else {
+                $error = "Invalid Username or Password";
+            }
         } else {
             $error = "Invalid Username or Password";
         }
+        $stmt->close();
     }
 }
 
